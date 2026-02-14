@@ -33,7 +33,14 @@ import psutil
 import pyjson5
 import requests
 import tiktoken
-import torch
+
+try:
+    import torch
+    TORCH_AVAILABLE = True
+except ImportError:
+    TORCH_AVAILABLE = False
+    torch = None
+
 from asgiref.sync import sync_to_async
 from email_validator import EmailNotValidError, EmailUndeliverableError, validate_email
 from google import genai
@@ -193,7 +200,7 @@ def get_class_by_name(name: str) -> object:
 class timer:
     """Context manager to log time taken for a block of code to run"""
 
-    def __init__(self, message: str, logger: logging.Logger, device: torch.device = None, log_level=logging.DEBUG):
+    def __init__(self, message: str, logger: logging.Logger, device=None, log_level=logging.DEBUG):
         self.message = message
         self.logger = logger.debug if log_level == logging.DEBUG else logger.info
         self.device = device
@@ -306,6 +313,8 @@ def log_telemetry(
 
 def get_device_memory() -> int:
     """Get device memory in GB"""
+    if not TORCH_AVAILABLE:
+        return psutil.virtual_memory().total
     device = get_device()
     if device.type == "cuda":
         return torch.cuda.get_device_properties(device).total_memory
@@ -315,13 +324,13 @@ def get_device_memory() -> int:
         return psutil.virtual_memory().total
 
 
-def get_device() -> torch.device:
+def get_device():
     """Get device to run model on"""
+    if not TORCH_AVAILABLE:
+        return "cpu"
     if torch.cuda.is_available():
-        # Use CUDA GPU
         return torch.device("cuda:0")
     elif torch.backends.mps.is_available():
-        # Use Apple M1 Metal Acceleration
         return torch.device("mps")
     else:
         return torch.device("cpu")

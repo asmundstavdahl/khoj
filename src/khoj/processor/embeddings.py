@@ -11,7 +11,13 @@ from tenacity import (
     stop_after_attempt,
     wait_random_exponential,
 )
-from torch import nn
+
+try:
+    from torch import nn
+    TORCH_AVAILABLE = True
+except ImportError:
+    TORCH_AVAILABLE = False
+    nn = None
 
 from khoj.database.models import SearchModelConfig
 from khoj.utils.helpers import (
@@ -142,5 +148,8 @@ class CrossEncoderModel:
             return response.json()["scores"]
 
         cross_inp = [[query, hit.additional[key]] for hit in hits]
-        cross_scores = self.cross_encoder_model.predict(cross_inp, activation_fct=nn.Sigmoid())
+        if TORCH_AVAILABLE:
+            cross_scores = self.cross_encoder_model.predict(cross_inp, activation_fct=nn.Sigmoid())
+        else:
+            cross_scores = self.cross_encoder_model.predict(cross_inp)
         return cross_scores

@@ -55,7 +55,6 @@ dependencies = [
     "sentence-transformers == 3.4.1",
     "einops == 0.8.0",
     "transformers >= 4.51.0",
-    "torch == 2.6.0",
     "uvicorn == 0.30.6",
     "aiohttp ~= 3.9.0",
     "langchain-text-splitters == 0.3.11",

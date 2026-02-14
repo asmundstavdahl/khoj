@@ -4,7 +4,14 @@ from pathlib import Path
 from typing import List, Optional, Tuple, Type, Union
 
 import requests
-import torch
+
+try:
+    import torch
+    TORCH_AVAILABLE = True
+except ImportError:
+    TORCH_AVAILABLE = False
+    torch = None
+
 from asgiref.sync import sync_to_async
 from sentence_transformers import util
 
@@ -45,15 +52,27 @@ def compute_embeddings(
     normalize=True,
 ):
     "Compute (and Save) Embeddings or Load Pre-Computed Embeddings"
-    new_embeddings = torch.tensor([], device=state.device)
-    existing_embeddings = torch.tensor([], device=state.device)
+    if TORCH_AVAILABLE:
+        new_embeddings = torch.tensor([], device=state.device)
+        existing_embeddings = torch.tensor([], device=state.device)
+    else:
+        import numpy as np
+        new_embeddings = np.array([])
+        existing_embeddings = np.array([])
+
     create_index_msg = ""
     # Load pre-computed embeddings from file if exists and update them if required
     if embeddings_file.exists() and not regenerate:
-        corpus_embeddings: torch.Tensor = torch.load(get_absolute_path(embeddings_file), map_location=state.device)
+        if TORCH_AVAILABLE:
+            corpus_embeddings: torch.Tensor = torch.load(get_absolute_path(embeddings_file), map_location=state.device)
+        else:
+            corpus_embeddings = np.load(get_absolute_path(embeddings_file))
         logger.debug(f"Loaded {len(corpus_embeddings)} text embeddings from {embeddings_file}")
     else:
-        corpus_embeddings = torch.tensor([], device=state.device)
+        if TORCH_AVAILABLE:
+            corpus_embeddings = torch.tensor([], device=state.device)
+        else:
+            corpus_embeddings = np.array([])
         create_index_msg = " Creating index from scratch."
 
     # Encode any new entries in the corpus and update corpus embeddings
@@ -67,18 +86,29 @@ def compute_embeddings(
     # Extract existing embeddings from previous corpus embeddings
     existing_entry_ids = [id for id, _ in entries_with_ids if id != -1]
     if existing_entry_ids:
-        existing_embeddings = torch.index_select(
-            corpus_embeddings, 0, torch.tensor(existing_entry_ids, device=state.device)
-        )
+        if TORCH_AVAILABLE:
+            existing_embeddings = torch.index_select(
+                corpus_embeddings, 0, torch.tensor(existing_entry_ids, device=state.device)
+            )
+        else:
+            existing_embeddings = corpus_embeddings[existing_entry_ids]
 
     # Set corpus embeddings to merger of existing and new embeddings
-    corpus_embeddings = torch.cat([existing_embeddings, new_embeddings], dim=0)
+    if TORCH_AVAILABLE:
+        corpus_embeddings = torch.cat([existing_embeddings, new_embeddings], dim=0)
+    else:
+        corpus_embeddings = np.concatenate([existing_embeddings, new_embeddings])
+
     if normalize:
         # Normalize embeddings for faster lookup via dot product when querying
         corpus_embeddings = util.normalize_embeddings(corpus_embeddings)
 
     # Save regenerated or updated embeddings to file
-    torch.save(corpus_embeddings, embeddings_file)
+    if TORCH_AVAILABLE:
+        torch.save(corpus_embeddings, embeddings_file)
+    else:
+        np.save(embeddings_file, corpus_embeddings)
+
     logger.info(f"📩 Saved computed text embeddings to {embeddings_file}")
 
     return corpus_embeddings
@@ -89,7 +119,10 @@ def load_embeddings(
 ):
     "Load pre-computed embeddings from file if exists and update them if required"
     if embeddings_file.exists():
-        corpus_embeddings: torch.Tensor = torch.load(get_absolute_path(embeddings_file), map_location=state.device)
+        if TORCH_AVAILABLE:
+            corpus_embeddings: torch.Tensor = torch.load(get_absolute_path(embeddings_file), map_location=state.device)
+        else:
+            corpus_embeddings = np.load(get_absolute_path(embeddings_file))
         logger.debug(f"Loaded {len(corpus_embeddings)} text embeddings from {embeddings_file}")
         return util.normalize_embeddings(corpus_embeddings)
 
